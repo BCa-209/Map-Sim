@@ -1,0 +1,26 @@
+{
+  "predicciones": [
+    {
+      "paso": 0,
+      "datos": [
+        { "x": 0, "y": 0, "temp": 5.2, "bool": false },
+        { "x": 1, "y": 0, "temp": -2.1, "bool": true },
+        { "x": 2, "y": 0, "temp": 4.5, "bool": false },
+        { "x": 0, "y": 1, "temp": 6.0, "bool": false },
+        { "x": 1, "y": 1, "temp": -0.5, "bool": false },
+        { "x": 12, "y": 12, "temp": 8.3, "bool": false }
+      ]
+    },
+    {
+      "paso": 1,
+      "datos": [
+        { "x": 0, "y": 0, "temp": 3.1, "bool": false },
+        { "x": 1, "y": 0, "temp": -4.5, "bool": true },
+        { "x": 2, "y": 0, "temp": 2.0, "bool": false },
+        { "x": 0, "y": 1, "temp": 4.2, "bool": false },
+        { "x": 1, "y": 1, "temp": -1.2, "bool": true },
+        { "x": 12, "y": 12, "temp": 6.1, "bool": false }
+      ]
+    }
+  ]
+}

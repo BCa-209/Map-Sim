@@ -1,0 +1,9 @@
+{
+  "MAE": 0.4393,
+  "RMSE": 0.6127,
+  "R2": 0.9923,
+  "frost_accuracy": 0.9952,
+  "frost_precision": 0.7812,
+  "frost_recall": 0.7833,
+  "frost_f1": 0.7822
+}
