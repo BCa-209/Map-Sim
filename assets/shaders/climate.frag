@@ -8,10 +8,10 @@ uniform sampler2D tempMap;
 
 void main()
 {
-    // Extraemos la textura: .r es la temperatura, .g es el booleano
+    // Extraemos los datos difuminados por GL_LINEAR
     vec2 cellData = texture(tempMap, TexCoord).rg;
     float temp = cellData.r;
-    float flagBool = cellData.g; // 0.0 o 1.0
+    float flagBool = cellData.g; // Ahora esto será un degradado de 0.0 a 1.0
     
     // 1. Color base por temperatura
     float normalized = clamp((temp + 5.0) / 25.0, 0.0, 1.0);
@@ -19,11 +19,12 @@ void main()
     vec3 colorHot  = vec3(0.9, 0.1, 0.1);
     vec3 tempColor = mix(colorCold, colorHot, normalized);
     
-    // 2. Aplicar el efecto del Booleano
-    // Si flagBool es 1.0, mezclamos el color base con blanco (ej. alerta de helada)
-    if (flagBool > 0.5) {
-        tempColor = mix(tempColor, vec3(1.0, 1.0, 1.0), 0.6); // 60% blanco
-    }
+    // 2. Aplicar el efecto del Booleano (Alerta) con un degradado
+    // En lugar de usar un "if", usamos la interpolación matemática
+    // Si flagBool es alto (cerca del centro de la alerta), mezcla un 60% de blanco.
+    // Si flagBool disminuye en los bordes, el blanco se desvanece gradualmente.
+    float intensidadAlerta = flagBool * 0.6;
+    tempColor = mix(tempColor, vec3(1.0, 1.0, 1.0), intensidadAlerta);
     
     // 3. Iluminación Topográfica
     vec3 lightDir = normalize(vec3(0.5, 1.0, 0.3));

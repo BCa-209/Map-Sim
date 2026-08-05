@@ -168,7 +168,7 @@ def main():
                         camera_y -= event.rel[1] * 0.005
                         
             # Switch de cámara con 'C'
-            if event.type == pygame.KEYDOWN and event.key == pygame.K_c:
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_SPACE:
                 camera_mode_rotate = not camera_mode_rotate
 
         # ==========================================
