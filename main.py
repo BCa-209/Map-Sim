@@ -1,4 +1,5 @@
 import pygame
+from pygame import mask
 from pygame.locals import *
 from OpenGL.GL import *
 import numpy as np
@@ -24,7 +25,7 @@ def perspective(fov, aspect, near, far):
     mat[3, 2] = -1.0 # W-component
     return mat
 
-def build_terrain_mesh(vertices, normals, uvs, indices):
+def build_terrain_mesh(vertices, normals, uvs, indices, mask):
     vao = glGenVertexArrays(1)
     glBindVertexArray(vao)
 
@@ -48,6 +49,13 @@ def build_terrain_mesh(vertices, normals, uvs, indices):
     glBufferData(GL_ARRAY_BUFFER, uvs.nbytes, uvs, GL_STATIC_DRAW)
     glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 0, ctypes.c_void_p(0))
     glEnableVertexAttribArray(2)
+
+    # NUEVO: VBO 3 para la Máscara de Puno
+    vbo_mask = glGenBuffers(1)
+    glBindBuffer(GL_ARRAY_BUFFER, vbo_mask)
+    glBufferData(GL_ARRAY_BUFFER, mask.nbytes, mask, GL_STATIC_DRAW)
+    glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, 0, ctypes.c_void_p(0))
+    glEnableVertexAttribArray(3)
 
     # EBO: Índices
     ebo = glGenBuffers(1)
@@ -113,8 +121,8 @@ def main():
     ui_shader = load_shaders("assets/shaders/ui.vert", "assets/shaders/ui.frag")
     
     # Cargar Geometría
-    vertices, normals, uvs, indices, alturas = load_terrain_data(config.TERRAIN_PATH)
-    vao_terrain, index_count = build_terrain_mesh(vertices, normals, uvs, indices)
+    vertices, normals, uvs, indices, alturas, mask = load_terrain_data(config.TERRAIN_PATH)
+    vao_terrain, index_count = build_terrain_mesh(vertices, normals, uvs, indices, mask)
     vao_ui = build_2d_quad()
     
     # Iniciar Modelos JSON
@@ -175,7 +183,7 @@ def main():
         # PASO A: RENDERIZAR ESCENA 3D (EL MAPA)
         # ==========================================
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
-        glEnable(GL_DEPTH_TEST) # Asegurar 3D activado
+        glEnable(GL_DEPTH_TEST)
         
         glUseProgram(terrain_shader)
         view_mat = np.eye(4, dtype=np.float32)
@@ -185,6 +193,11 @@ def main():
         glUniformMatrix4fv(glGetUniformLocation(terrain_shader, "projection"), 1, GL_TRUE, proj_mat)
         glUniformMatrix4fv(glGetUniformLocation(terrain_shader, "view"), 1, GL_TRUE, view_mat)
         glUniformMatrix4fv(glGetUniformLocation(terrain_shader, "model"), 1, GL_TRUE, model_mat)
+        
+        # NUEVO: Leer el estado desde la UI (o desde una variable si no usas UI gráfica)
+        # y enviarlo al shader
+        estado_filtro = 1 if ui.show_only_puno else 0
+        glUniform1i(glGetUniformLocation(terrain_shader, "showOnlyPuno"), estado_filtro)
         
         temp_texture.bind(GL_TEXTURE0)
         glBindVertexArray(vao_terrain)

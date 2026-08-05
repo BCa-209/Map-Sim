@@ -16,17 +16,18 @@ def load_geotiff(filepath, default_size=config.MAP_SIZE):
 def load_terrain_data(filepath):
     if not os.path.exists(filepath):
         raise FileNotFoundError(f"No se encontró {filepath}.")
-    
     data = np.load(filepath)
     
-    # IMPORTANTE: PyOpenGL requiere memoria estrictamente contigua (C-contiguous)
     vertices = np.ascontiguousarray(data['vertices'], dtype=np.float32)
     normals = np.ascontiguousarray(data['normals'], dtype=np.float32)
     uvs = np.ascontiguousarray(data['uvs'], dtype=np.float32)
     indices = np.ascontiguousarray(data['indices'], dtype=np.uint32)
-    alturas = data['alturas_crudas']    
+    alturas = data['alturas_crudas']
     
-    return vertices, normals, uvs, indices, alturas
+    # NUEVO: Cargamos la máscara
+    mask = np.ascontiguousarray(data['mask'], dtype=np.float32)
+    
+    return vertices, normals, uvs, indices, alturas, mask
 
 def _generate_synthetic_puno(size):
     # Genera una matriz que simula el altiplano (altitud media ~3800m)

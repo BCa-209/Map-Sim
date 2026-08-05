@@ -23,6 +23,12 @@ class UIManager:
         # Definición geométrica de la Línea de Tiempo
         self.slider_track = pygame.Rect(50, height - 60, width - 100, 10)
         self.is_dragging_slider = False
+
+        # En el __init__:
+        self.show_only_puno = False # Estado por defecto
+        # Creamos un rectángulo para el botón (debajo de la línea de tiempo, por ejemplo)
+        btn_x = self.width - 170
+        self.btn_toggle_puno = pygame.Rect(btn_x, 20, 150, 25)
         
         # Textura OpenGL donde inyectaremos la imagen de Pygame
         self.texture_id = glGenTextures(1)
@@ -44,7 +50,12 @@ class UIManager:
                     self.current_model_idx = i
                     changed_model = True
                     mouse_on_ui = True
-            
+
+            # En la sección de MOUSEBUTTONDOWN:
+            if self.btn_toggle_puno.collidepoint(event.pos):
+                self.show_only_puno = not self.show_only_puno
+                mouse_on_ui = True
+
             # 2. Comprobar clic en la línea de tiempo (área expandida para facilitar el clic)
             hitbox_slider = self.slider_track.inflate(0, 30)
             if hitbox_slider.collidepoint(event.pos):
@@ -107,6 +118,12 @@ class UIManager:
         # Texto de la línea de tiempo
         time_text = self.font.render(f"Proyección: +{self.current_step * 3} Horas (Paso {self.current_step}/16)", True, (255, 255, 255))
         surface.blit(time_text, (self.slider_track.x, self.slider_track.y - 25))
+
+        # En la sección de dibujar:
+        color_btn = (50, 200, 50, 200) if self.show_only_puno else (200, 50, 50, 200)
+        pygame.draw.rect(surface, color_btn, self.btn_toggle_puno, border_radius=5)
+        text_btn = self.small_font.render("Filtro Puno: ON" if self.show_only_puno else "Filtro Puno: OFF", True, (255, 255, 255))
+        surface.blit(text_btn, (self.btn_toggle_puno.x + 10, self.btn_toggle_puno.y + 3))
 
         # 3. Convertir a textura OpenGL
         # Extraemos los bytes y volteamos el eje Y porque OpenGL lee las imágenes al revés que Pygame
