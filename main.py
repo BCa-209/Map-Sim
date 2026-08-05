@@ -8,9 +8,9 @@ import config
 from engine.window import WindowContext
 from engine.shader_loader import load_shaders
 from engine.data_texture import DataTexture
+from engine.ui_manager import UIManager   # <- Importamos nuestra nueva UI
 from simulation.gis_loader import load_terrain_data
-from simulation.thermodynamics import QuadrantPredictor, Thermodynamics
-from simulation.json_loader import QuadrantJSONLoader
+from simulation.json_loader import MultiModelJSONLoader
 
 RUTA_JSON = "assets/data/prediction2.json"  # Ruta al archivo JSON de predicciones
 # Función matemática para generar matriz de perspectiva sin librerías extra
@@ -85,135 +85,133 @@ def build_model_matrix(rot_x, rot_z):
     # Retornar la combinación de ambas rotaciones
     return mat_x @ mat_z
 
+def build_2d_quad():
+    """Crea un cuadrado para proyectar la interfaz sobre toda la ventana"""
+    vertices = np.array([
+        -1.0, -1.0,  0.0, 0.0,
+         1.0, -1.0,  1.0, 0.0,
+        -1.0,  1.0,  0.0, 1.0,
+         1.0,  1.0,  1.0, 1.0,
+    ], dtype=np.float32)
+    vao = glGenVertexArrays(1)
+    vbo = glGenBuffers(1)
+    glBindVertexArray(vao)
+    glBindBuffer(GL_ARRAY_BUFFER, vbo)
+    glBufferData(GL_ARRAY_BUFFER, vertices.nbytes, vertices, GL_STATIC_DRAW)
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 16, ctypes.c_void_p(0))
+    glEnableVertexAttribArray(0)
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 16, ctypes.c_void_p(8))
+    glEnableVertexAttribArray(1)
+    return vao
+
 def main():
     window = WindowContext()
-    # ACTIVAMOS PROFUNDIDAD 3D
     glEnable(GL_DEPTH_TEST) 
     
-    shader = load_shaders(config.VERT_SHADER_PATH, config.FRAG_SHADER_PATH)
+    # Cargar los Shaders del terreno 3D y de la UI 2D
+    terrain_shader = load_shaders(config.VERT_SHADER_PATH, config.FRAG_SHADER_PATH)
+    ui_shader = load_shaders("assets/shaders/ui.vert", "assets/shaders/ui.frag")
     
-    # 1. Cargar Mallas y Datos (Instantáneo)
-    vertices, normals, uvs, indices, alturas_crudas = load_terrain_data(config.TERRAIN_PATH)
+    # Cargar Geometría
+    vertices, normals, uvs, indices, alturas = load_terrain_data(config.TERRAIN_PATH)
+    vao_terrain, index_count = build_terrain_mesh(vertices, normals, uvs, indices)
+    vao_ui = build_2d_quad()
     
-    # 2. Construir la geometría en la GPU
-    vao, index_count = build_terrain_mesh(vertices, normals, uvs, indices)
+    # Iniciar Modelos JSON
+    model_loader = MultiModelJSONLoader()
+    model_names = model_loader.get_model_names()
     
-    # 3. Iniciar Termodinámica
-    thermo_engine = Thermodynamics(alturas_crudas)
-    h, w = alturas_crudas.shape    
-    predictor = QuadrantJSONLoader(RUTA_JSON)  # Predecimos 100 pasos hacia adelante
-    time_index = 0  # Índice de tiempo actual en la línea de tiempo del predictor
-    frame_data, time_label = predictor.get_frame(time_index)
-    temp_texture = DataTexture(13, 13, frame_data)  # Inicialmente no hay textura de temperatura
+    # Iniciar nuestra UI de Pygame
+    ui = UIManager(config.WINDOW_WIDTH, config.WINDOW_HEIGHT, model_names)
     
-    # Configurar Matrices de Cámara 3D (Row-Major)
+    # Textura térmica inicial
+    active_model = model_names[ui.current_model_idx]
+    frame_data = model_loader.get_frame(active_model, ui.current_step)
+    temp_texture = DataTexture(13, 13, frame_data)
+    
+    # Parámetros de Cámara
+    camera_x, camera_y, camera_z = 0.0, -1.0, -3.5
+    rot_x, rot_z = -55.0, 0.0
+    camera_mode_rotate = False 
     proj_mat = perspective(45.0, config.WINDOW_WIDTH/config.WINDOW_HEIGHT, 0.1, 100.0)
-    
-    view_mat = np.eye(4, dtype=np.float32)
-    view_mat[1, 3] = -1.0 # Bajar el terreno (para que la cámara quede arriba)
-    view_mat[2, 3] = -3.5 # Alejar el terreno 3.5 unidades en el eje Z
-    
-    # Inclinación inicial del mapa (rotación en X para verlo en perspectiva isométrica)
-    model_mat = np.eye(4, dtype=np.float32)
-    theta = math.radians(-55.0) # Inclinamos 55 grados
-    model_mat[1, 1] = math.cos(theta)
-    model_mat[1, 2] = -math.sin(theta)
-    model_mat[2, 1] = math.sin(theta)
-    model_mat[2, 2] = math.cos(theta)
 
-    # Parámetros iniciales de la cámara
-    camera_x = 0.0
-    camera_y = -1.0
-    camera_z = -3.5
-    
-    rot_x = -55.0 # Inclinación inicial
-    rot_z = 0.0   # Giro inicial
-
-    camera_mode_rotate = False
-    # Parámetros de la simulación
-    is_paused = False
-    
     clock = pygame.time.Clock()
     running = True
 
     while running:
-        dt = clock.tick(config.FPS) / 1000.0
+        clock.tick(config.FPS)
         
-        # 1. PROCESAMIENTO DE INPUTS
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 running = False
                 
-            elif event.type == pygame.MOUSEWHEEL:
-                camera_z += event.y * 0.2 
+            # 1. Enviar el evento a la UI primero
+            changed_model, changed_time, is_mouse_on_ui = ui.process_event(event)
+            
+            if changed_model or changed_time:
+                # Si tocamos un botón o el slider, actualizamos los colores del mapa 3D
+                active_model = model_names[ui.current_model_idx]
+                new_data = model_loader.get_frame(active_model, ui.current_step)
+                temp_texture.update_data(new_data)
                 
-            elif event.type == pygame.MOUSEMOTION:
-                if event.buttons[0]:  # Clic izquierdo presionado
+            # 2. Si el ratón NO está sobre un elemento de la UI, mover la cámara 3D
+            if not is_mouse_on_ui:
+                if event.type == pygame.MOUSEWHEEL:
+                    camera_z += event.y * 0.2 
+                elif event.type == pygame.MOUSEMOTION and event.buttons[0]:
                     if camera_mode_rotate:
-                        # Modo Rotación (Altera la matriz Model)
-                        rot_z -= event.rel[0] * 0.5  # Gira el mapa
-                        rot_x += event.rel[1] * 0.5  # Inclina el mapa
-                        
-                        # Limitar la inclinación para no poner el mapa boca abajo
+                        rot_z -= event.rel[0] * 0.5 
+                        rot_x += event.rel[1] * 0.5 
                         rot_x = max(-90.0, min(-10.0, rot_x))
                     else:
-                        # Modo Paneo (Altera la matriz View)
                         camera_x += event.rel[0] * 0.005
                         camera_y -= event.rel[1] * 0.005
-            
-            elif event.type == pygame.KEYDOWN:
-                if event.key == pygame.K_c:
-                    # Activar/Desactivar el Switch
-                    camera_mode_rotate = not camera_mode_rotate
-                    # Opcional: Centrar la cámara al activar la rotación
-                    if camera_mode_rotate:
-                        camera_x = 0.0
-                        camera_y = -0.5
                         
-                elif event.key == pygame.K_SPACE:
-                    is_paused = not is_paused
-                elif event.key == pygame.K_RIGHT:
-                    if time_index < predictor.get_max_index():
-                        time_index += 1
-                        frame_data, time_label = predictor.get_frame(time_index)
-                        temp_texture.update_data(frame_data)
-                        print(f"Proyección: {time_label}") # Imprime "+3 horas", "+6 horas", etc.
-                    else:
-                        print("Fin de la predicción alcanzado.")
-                        
-                elif event.key == pygame.K_LEFT:
-                    if time_index > 0:
-                        time_index -= 1
-                        frame_data, time_label = predictor.get_frame(time_index)
-                        temp_texture.update_data(frame_data)
-                        print(f"Proyección: {time_label}")
+            # Switch de cámara con 'C'
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_c:
+                camera_mode_rotate = not camera_mode_rotate
 
-        # 2. ACTUALIZACIÓN TERMODINÁMICA
-        if not is_paused:
-            new_temp_data = thermo_engine.update(dt)
-            temp_texture.update_data(new_temp_data)
+        # ==========================================
+        # PASO A: RENDERIZAR ESCENA 3D (EL MAPA)
+        # ==========================================
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
+        glEnable(GL_DEPTH_TEST) # Asegurar 3D activado
         
-        # 3. RECONSTRUCCIÓN DE MATRICES
+        glUseProgram(terrain_shader)
         view_mat = np.eye(4, dtype=np.float32)
-        view_mat[0, 3] = camera_x
-        view_mat[1, 3] = camera_y
-        view_mat[2, 3] = camera_z
-        
-        # Llamamos a nuestra nueva función para crear el modelo 3D dinámico
+        view_mat[0, 3], view_mat[1, 3], view_mat[2, 3] = camera_x, camera_y, camera_z
         model_mat = build_model_matrix(rot_x, rot_z)
         
-        # 4. RENDERIZADO
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
-        glUseProgram(shader)
-        
-        glUniformMatrix4fv(glGetUniformLocation(shader, "projection"), 1, GL_TRUE, proj_mat)
-        glUniformMatrix4fv(glGetUniformLocation(shader, "view"), 1, GL_TRUE, view_mat)
-        glUniformMatrix4fv(glGetUniformLocation(shader, "model"), 1, GL_TRUE, model_mat)
+        glUniformMatrix4fv(glGetUniformLocation(terrain_shader, "projection"), 1, GL_TRUE, proj_mat)
+        glUniformMatrix4fv(glGetUniformLocation(terrain_shader, "view"), 1, GL_TRUE, view_mat)
+        glUniformMatrix4fv(glGetUniformLocation(terrain_shader, "model"), 1, GL_TRUE, model_mat)
         
         temp_texture.bind(GL_TEXTURE0)
-        
-        glBindVertexArray(vao)
+        glBindVertexArray(vao_terrain)
         glDrawElements(GL_TRIANGLES, index_count, GL_UNSIGNED_INT, None)
+        
+        # ==========================================
+        # PASO B: RENDERIZAR LA UI 2D SOBRE EL MAPA
+        # ==========================================
+        glDisable(GL_DEPTH_TEST) # Desactivamos la profundidad para que se dibuje por encima
+        
+        # Activar mezcla alfa (para que el fondo de la UI sea transparente)
+        glEnable(GL_BLEND)
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+        
+        glUseProgram(ui_shader)
+        
+        # Obtener textura actualizada desde Pygame
+        ui_tex_id = ui.render_to_texture()
+        
+        glActiveTexture(GL_TEXTURE0)
+        glBindTexture(GL_TEXTURE_2D, ui_tex_id)
+        glUniform1i(glGetUniformLocation(ui_shader, "uiTex"), 0)
+        
+        glBindVertexArray(vao_ui)
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+        
+        glDisable(GL_BLEND) # Restaurar estado
         glBindVertexArray(0)
         
         window.flip()

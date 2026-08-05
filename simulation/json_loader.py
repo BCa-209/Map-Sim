@@ -1,47 +1,54 @@
 import json
 import numpy as np
 
-class QuadrantJSONLoader:
-    def __init__(self, json_filepath):
+class MultiModelJSONLoader:
+    def __init__(self):
         self.grid_size = 13
-        self.timeline_buffer = []  # Matriz combinada (13, 13, 2)
-        self.time_labels = []
+        # Diccionario para almacenar la línea de tiempo de cada modelo
+        self.models_data = {}
         
-        self.current_time_index = 0
-        self._load_data(json_filepath)
-
-    def _load_data(self, filepath):
-        # Estructura esperada del JSON para este ejemplo:
-        # {
-        #   "predicciones": [
-        #       { "paso": 1, "datos": [ {"x": 0, "y": 0, "temp": 12.5, "bool": true}, ... ] },
-        #       ...
-        #   ]
-        # }
+        # Nombres de los modelos y sus respectivos archivos JSON
+        self.model_files = {
+            "Random Forest": "assets/data/pred_rf.json",
+            "XGBoost": "assets/data/pred_xgboost.json",
+            "SVM": "assets/data/pred_svm.json",
+            "LSTM": "assets/data/pred_lstm.json",
+            "Redes Neuronales (MLP)": "assets/data/pred_mlp.json",
+            "Ensamble": "assets/data/pred_ensamble.json"
+        }
         
-        with open(filepath, 'r') as f:
-            data = json.load(f)
+        # Cargar todos los modelos al iniciar
+        for name, filepath in self.model_files.items():
+            self.models_data[name] = self._load_single_json(filepath)
             
-        for step_index, step_data in enumerate(data['predicciones']):
-            # Matriz de 13x13, con 2 canales por celda (Temperatura, Booleano)
-            frame_matrix = np.zeros((self.grid_size, self.grid_size, 2), dtype=np.float32)
-            
-            for celda in step_data['datos']:
-                x = celda['x'] # 0 a 12
-                y = celda['y'] # 0 a 12
-                
-                frame_matrix[y, x, 0] = celda['temp']
-                # Convertimos el booleano a 1.0 (True) o 0.0 (False)
-                frame_matrix[y, x, 1] = 1.0 if celda['bool'] else 0.0
-                
-            self.timeline_buffer.append(frame_matrix)
-            # Como tu modelo avanza cada 3 horas, guardamos la etiqueta
-            self.time_labels.append(f"+{step_index * 3} horas")
+        self.active_model_name = list(self.model_files.keys())[0]
 
-    def get_frame(self, index):
-        safe_index = max(0, min(index, len(self.timeline_buffer) - 1))
-        self.current_time_index = safe_index
-        return self.timeline_buffer[safe_index], self.time_labels[safe_index]
+    def _load_single_json(self, filepath):
+        timeline = []
+        try:
+            with open(filepath, 'r') as f:
+                data = json.load(f)
+                
+            # Procesar cada bloque temporal (cada 3 horas)
+            for step_data in data['predicciones']:
+                frame_matrix = np.zeros((self.grid_size, self.grid_size, 2), dtype=np.float32)
+                for celda in step_data['datos']:
+                    x, y = celda['x'], celda['y']
+                    frame_matrix[y, x, 0] = celda['temp']
+                    frame_matrix[y, x, 1] = 1.0 if celda['bool'] else 0.0
+                timeline.append(frame_matrix)
+        except Exception as e:
+            # Fallback en caso de que aún no hayas creado algún JSON
+            print(f"Aviso: No se pudo cargar {filepath}. Generando datos vacíos.")
+            for _ in range(17): # 0 hasta 48 hrs (16 pasos)
+                timeline.append(np.zeros((self.grid_size, self.grid_size, 2), dtype=np.float32))
+                
+        return timeline
+
+    def get_frame(self, model_name, time_index):
+        timeline = self.models_data[model_name]
+        safe_index = max(0, min(time_index, len(timeline) - 1))
+        return timeline[safe_index]
     
-    def get_max_index(self):
-        return len(self.timeline_buffer) - 1
+    def get_model_names(self):
+        return list(self.model_files.keys())

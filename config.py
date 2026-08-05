@@ -10,4 +10,5 @@ TERRAIN_PATH = "assets/data/terrain.npz"  # Cambiado: Ahora usamos el empaquetad
 VERT_SHADER_PATH = "assets/shaders/terrain.vert"
 FRAG_SHADER_PATH = "assets/shaders/climate.frag"
 # Parámetros del Mapa Base (si no hay TIF)
-MAP_SIZE = 512
+#MAP_SIZE = 512
+MAP_SIZE = 1024
